@@ -1,0 +1,2 @@
+export const supaUrl = 'https://gmfmjocoytysjuhhkbau.supabase.co'
+export const anonkey ='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdtZm1qb2NveXR5c2p1aGhrYmF1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTk5NTA5OTcsImV4cCI6MjA3NTUyNjk5N30.ohhE_z_J4CBbEwdj3y9jL1_U61gAdQPVZ2HQyOeX-P0'
