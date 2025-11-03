@@ -4,7 +4,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { Picker } from "@react-native-picker/picker";
 import { Button } from "../../components/Button";
-import { supabase } from "../../lib/supabase";
+import { fetchAvioes, fetchInvas, verificarConflito, inserirAgendamento, supabase } from "../../lib/supabase";
 
 type Aviao = { id: number; matricula: string };
 type Inva = { id: number; nome: string };
@@ -20,33 +20,14 @@ export default function AgendarVooScreen() {
   const [loading, setLoading] = useState(true);
   const horarios = ["08:00", "13:00", "16:00"];
 
-
   useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const { data: avioesData, error: avioesError } = await supabase
-          .from("avioes")
-          .select("id, matricula")
-          .order("matricula", { ascending: true });
-        if (avioesError) throw avioesError;
-
-        const { data: invasData, error: invasError } = await supabase
-          .from("invas")
-          .select("id, nome")
-          .order("nome", { ascending: true });
-        if (invasError) throw invasError;
-
-        setAvioes((avioesData || []).map(a => ({ ...a, id: Number(a.id) })));
-        setInvas((invasData || []).map(i => ({ ...i, id: Number(i.id) })));
-      } catch (err) {
-        console.error("Erro ao carregar dados:", err);
-        Alert.alert("Erro", "Não foi possível carregar aviões ou instrutores.");
-      }
-       finally {
-        setLoading(false);
-      }
+    const carregarDados = async () => {
+      const [avioesData, invasData] = await Promise.all([fetchAvioes(), fetchInvas()]);
+      setAvioes(avioesData);
+      setInvas(invasData);
+      setLoading(false);
     };
-    fetchData();
+    carregarDados();
   }, []);
 
   const hoje = new Date();
@@ -61,7 +42,6 @@ export default function AgendarVooScreen() {
   const onChangeDate = (event: any, selectedDate?: Date) => {
     if (Platform.OS === "android") setShowDatePicker(false);
     if (!selectedDate) return;
-
     let clamped = new Date(selectedDate);
     if (clamped < inicioSemana) clamped = new Date(inicioSemana);
     if (clamped > fimSemana) clamped = new Date(fimSemana);
@@ -69,25 +49,22 @@ export default function AgendarVooScreen() {
   };
 
   const handleAgendar = async () => {
-  if (!selectedPlane || !selectedInstructor || !selectedSlot) {
-    Alert.alert("Atenção", "Selecione avião, instrutor e horário antes de agendar.");
-    return;
-  }
+    if (!selectedPlane || !selectedInstructor || !selectedSlot) {
+      Alert.alert("Atenção", "Selecione avião, instrutor e horário antes de agendar.");
+      return;
+    }
 
-  const aviaoSelecionado = avioes.find((a) => a.id === selectedPlane);
-  const instrutorSelecionado = invas.find((i) => i.id === selectedInstructor);
+    const aviaoSelecionado = avioes.find((a) => a.id === selectedPlane);
+    const instrutorSelecionado = invas.find((i) => i.id === selectedInstructor);
 
-  Alert.alert(
-    "Confirmar Agendamento",
-    `Avião: ${aviaoSelecionado?.matricula}\n` +
-      `Instrutor: ${instrutorSelecionado?.nome}\n` +
-      `Data: ${date.toLocaleDateString()}\nHorário: ${selectedSlot}`,
-    [
-      { text: "Cancelar", style: "cancel" },
-      {
-        text: "Confirmar",
-        onPress: async () => {
-          try {
+    Alert.alert(
+      "Confirmar Agendamento",
+      `Avião: ${aviaoSelecionado?.matricula}\nInstrutor: ${instrutorSelecionado?.nome}\nData: ${date.toLocaleDateString()}\nHorário: ${selectedSlot}`,
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Confirmar",
+          onPress: async () => {
             const { data: userData, error: userError } = await supabase.auth.getUser();
             if (userError || !userData.user) {
               Alert.alert("Erro", "Usuário não autenticado.");
@@ -96,63 +73,28 @@ export default function AgendarVooScreen() {
 
             const userId = userData.user.id;
             const diaFormatado = date.toISOString().split("T")[0];
+            const conflito = await verificarConflito(diaFormatado, selectedSlot, selectedPlane, selectedInstructor);
 
-            const { data: conflito, error: conflitoError } = await supabase
-              .from("escala")
-              .select("*")
-              .eq("dia", diaFormatado)
-              .eq("horario", selectedSlot)
-              .or(`aviao.eq.${selectedPlane},inva.eq.${selectedInstructor}`);
-
-            if (conflitoError) {
-              console.error("Erro ao verificar conflito:", conflitoError);
-              Alert.alert("Erro", "Não foi possível verificar disponibilidade.");
+            if (conflito.length > 0) {
+              Alert.alert("Conflito", "Este avião ou instrutor já está agendado neste horário.");
               return;
             }
 
-            if (conflito && conflito.length > 0) {
-              Alert.alert(
-                "Conflito",
-                "Este avião ou instrutor já está agendado neste horário."
-              );
-              return;
-            }
+            const sucesso = await inserirAgendamento({
+              dia: diaFormatado,
+              horario: selectedSlot,
+              inva: selectedInstructor,
+              aviao: selectedPlane,
+              iduser: userId,
+            });
 
-            const { error: insertError } = await supabase.from("escala").insert([
-              {
-                dia: diaFormatado,
-                horario: selectedSlot,
-                inva: selectedInstructor,
-                aviao: selectedPlane,
-                iduser: userId,
-              },
-            ]);
-
-            if (insertError) {
-              console.error("Erro ao agendar:", insertError);
-
-              if (insertError.code === "23505") {
-                Alert.alert(
-                  "Conflito",
-                  "Este avião ou instrutor já está agendado neste horário."
-                );
-                return;
-              }
-
-              Alert.alert("Erro", "Não foi possível salvar o agendamento.");
-              return;
-            }
-
-            Alert.alert("Sucesso", "Agendamento realizado com sucesso!");
-          } catch (err) {
-            console.error("Erro inesperado:", err);
-            Alert.alert("Erro", "Ocorreu um erro ao tentar agendar.");
-          }
+            if (sucesso) Alert.alert("Sucesso", "Agendamento realizado com sucesso!");
+            else Alert.alert("Erro", "Não foi possível salvar o agendamento.");
+          },
         },
-      },
-    ]
-  );
-};
+      ]
+    );
+  };
 
   if (loading) {
     return (
@@ -171,9 +113,7 @@ export default function AgendarVooScreen() {
         <Text style={{ marginBottom: 5, fontSize: 16 }}>Selecione o Avião:</Text>
         <Picker
           selectedValue={selectedPlane ?? ""}
-          onValueChange={(itemValue) =>
-            setSelectedPlane(itemValue ? Number(itemValue) : null)
-          }
+          onValueChange={(itemValue) => setSelectedPlane(itemValue ? Number(itemValue) : null)}
           style={{ marginBottom: 20 }}
         >
           <Picker.Item label="Escolha um avião..." value="" />
@@ -185,9 +125,7 @@ export default function AgendarVooScreen() {
         <Text style={{ marginBottom: 5, fontSize: 16 }}>Selecione o Instrutor:</Text>
         <Picker
           selectedValue={selectedInstructor ?? ""}
-          onValueChange={(itemValue) =>
-            setSelectedInstructor(itemValue ? Number(itemValue) : null)
-          }
+          onValueChange={(itemValue) => setSelectedInstructor(itemValue ? Number(itemValue) : null)}
           style={{ marginBottom: 20 }}
         >
           <Picker.Item label="Escolha um instrutor..." value="" />
@@ -237,9 +175,7 @@ export default function AgendarVooScreen() {
             Instrutor: {invas.find((i) => i.id === selectedInstructor)?.nome || "não selecionado"}
           </Text>
           <Text style={{ fontSize: 16 }}>Data: {date.toLocaleDateString()}</Text>
-          <Text style={{ fontSize: 16 }}>
-            Horário: {selectedSlot || "não selecionado"}
-          </Text>
+          <Text style={{ fontSize: 16 }}>Horário: {selectedSlot || "não selecionado"}</Text>
         </View>
 
         <Button text="Agendar Voo" onPress={handleAgendar} />

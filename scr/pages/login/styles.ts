@@ -12,21 +12,18 @@ export const style = StyleSheet.create({
     boxTop:{
         height: Dimensions.get('window').height/3,
         width: '100%',
-        //backgroundColor: 'red',
         alignItems: 'center',
         justifyContent: 'center'
     },
     boxMid:{
         height: Dimensions.get('window').height/4,
         width: '100%',
-        //backgroundColor: 'yellow',
         paddingHorizontal: 37,
         justifyContent: 'center'
     },
     boxBottom:{
         height:Dimensions.get('window').height/3,
         width: '100%',
-        //backgroundColor: 'green',
         alignItems: 'center',
         justifyContent: 'center'
     },
